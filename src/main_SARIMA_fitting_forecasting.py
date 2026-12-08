@@ -13,6 +13,7 @@ from statsmodels.tsa.stattools import adfuller
 from statsmodels.tsa.stattools import kpss
 from statsmodels.graphics.tsaplots import plot_acf, plot_pacf
 from statsmodels.tsa.seasonal import seasonal_decompose
+from statsmodels.tsa.holtwinters import ExponentialSmoothing
 
 # skforecast
 import skforecast
@@ -29,7 +30,6 @@ from skforecast.model_selection import (
 
 from my_ts_library import stationary_statistical_test_analysis
 
-
 import warnings
 
 warnings.filterwarnings("once")
@@ -38,7 +38,6 @@ warnings.filterwarnings("ignore", category=DeprecationWarning)
 
 # setting the output folder path for saving figures:
 output_folder_path = "figures"
-
 
 stationariety_test_significance_level = 0.05
 
@@ -54,7 +53,9 @@ for file in os.listdir(folder):
 # Data loading and preprocessing:
 # ==============================================================================
 data_df = pd.read_csv("data/energy_database.csv")
-print(data_df.head())
+print("\n#=============================")
+print(f"data_df.head(): \n\n{data_df.head()}")
+
 
 data_df["date"] = pd.to_datetime(data_df["date"], format="%Y-%m-%d")
 data_df = data_df.set_index("date")
@@ -62,24 +63,39 @@ data_df = data_df.loc[:"1990-01-01 00:00:00"]
 data_df = data_df.asfreq("MS")
 data_df["MW"] = data_df["kW"] / 1000
 
-data_ts = data_df["MW"]
-print(data_ts.head(4))
+
+print("\n\n=============================")
+sampling_period = data_df.index.to_series().diff().mode()[0]
+print(f"Identified data sampling period = {sampling_period}")
 
 
+data_ps = data_df["MW"]
+print("\n=============================")
+print(f"data_ts.head(50): \n\n{data_ps.head(50)}")
+
+
+seasonal_period = 12  # monthly data with yearly seasonality
+
+
+# ==============================================================================
 # Train-Test data split:
 # ==============================================================================
 end_train = "1983-01-01 23:59:59"
 
-data_train = data_ts.loc[:end_train]
-data_test = data_ts.loc[end_train:]
+data_train = data_ps.loc[:end_train]
+data_test = data_ps.loc[end_train:]
+
+forecast_horizon = len(data_test)
+
 
 print(
-    f"Train dates : {data_train.index.min()} --- {data_train.index.max()}  "
-    f"(n={len(data_train)})"
+    "\n\n==================================\n"
+    + f"Train dates : {data_train.index.min()} --- {data_train.index.max()}  "
+    + f"(n={len(data_train)})"
 )
 print(
     f"Test dates  : {data_test.index.min()} --- {data_test.index.max()}  "
-    f"(n={len(data_test)})"
+    + f"(n={len(data_test)})"
 )
 
 
@@ -111,7 +127,7 @@ with warnings.catch_warnings():
     print("\n\nTest stationarity for original series:")
     print("-------------------------------------")
     stationary_statistical_test_analysis(
-        ts=data_ts,
+        ts=data_ps,
         # ts=data_imputed["actual_generation_mw"],
         significance_level=stationariety_test_significance_level,
     )
@@ -144,7 +160,7 @@ with warnings.catch_warnings():
 # Plot series
 # ==============================================================================
 fig, axs = plt.subplots(nrows=4, ncols=1, figsize=(7, 5), sharex=True)
-data_ts.plot(ax=axs[0], title="Original time series")
+data_ps.plot(ax=axs[0], title="Original time series")
 data_dif1.plot(ax=axs[1], title="Dif-1")
 data_dif1_dif1.plot(ax=axs[2], title="Dif-1, Dif-1")
 data_dif1_dif12.plot(ax=axs[3], title="Dif-1, Dif-12")
@@ -158,7 +174,7 @@ plt.savefig(file_full_path, dpi=300, bbox_inches="tight")
 fig, axs = plt.subplots(nrows=4, ncols=1, figsize=(8, 6), sharex=True)
 fig.suptitle("ACF", fontsize=14)
 
-plot_acf(data_ts, ax=axs[0], lags=50, alpha=0.05, fft=True)
+plot_acf(data_ps, ax=axs[0], lags=50, alpha=0.05, fft=True)
 axs[0].set_title("Original series")
 
 plot_acf(data_dif1, ax=axs[1], lags=50, alpha=0.05, fft=True)
@@ -179,7 +195,7 @@ plt.savefig(file_full_path, dpi=300, bbox_inches="tight")
 fig, axs = plt.subplots(nrows=4, ncols=1, figsize=(8, 6), sharex=True)
 fig.suptitle("PACF", fontsize=14)
 
-plot_pacf(data_ts, ax=axs[0], lags=50, alpha=0.05, method="burg")
+plot_pacf(data_ps, ax=axs[0], lags=50, alpha=0.05, method="burg")
 axs[0].set_title("Original series")
 
 plot_pacf(data_dif1, ax=axs[1], lags=50, alpha=0.05, method="burg")
@@ -199,7 +215,7 @@ plt.savefig(file_full_path, dpi=300, bbox_inches="tight")
 
 # Time series decomposition of original versus differenced series
 # ==============================================================================
-res_decompose = seasonal_decompose(data_ts, model="additive", extrapolate_trend="freq")
+res_decompose = seasonal_decompose(data_ps, model="additive", extrapolate_trend="freq")
 res_descompose_diff_2 = seasonal_decompose(
     data_dif1, model="additive", extrapolate_trend="freq"
 )
@@ -232,10 +248,9 @@ plt.savefig(file_full_path, dpi=300, bbox_inches="tight")
 
 
 # =================================================================================
+# SARIMA MODELS with with statsmodels.Sarimax
 # =================================================================================
 
-
-# # ARIMA model with statsmodels.Sarimax
 # # ==============================================================================
 # warnings.filterwarnings("ignore", category=UserWarning, message='Non-invertible|Non-stationary')
 # model = SARIMAX(endog = data_train, order = (1, 1, 1), seasonal_order = (1, 1, 1, 12))
@@ -252,7 +267,8 @@ plt.savefig(file_full_path, dpi=300, bbox_inches="tight")
 # #print(predictions_statsmodels.head(4))
 
 
-# # ARIMA model with skforecast Sarimax
+# # ==============================================================================
+# # SARIMA model with skforecast Sarimax
 # # ==============================================================================
 # warnings.filterwarnings("ignore", category=UserWarning, message='Non-invertible|Non-stationary')
 # model = Sarimax(order=(1, 1, 1), seasonal_order=(1, 1, 1, 12))
@@ -268,9 +284,11 @@ plt.savefig(file_full_path, dpi=300, bbox_inches="tight")
 # predictions_skforecast_sarimax.columns = ['skforecast']
 # #print(predictions_skforecast_sarimax.head(4))
 
-# ARIMA 111 model with skforecast Arima
+
 # ==============================================================================
-model = Arima(order=(1, 1, 1), seasonal_order=(1, 1, 1), m=12)
+# SARIMA 111 model with skforecast Arima
+# ==============================================================================
+model = Arima(order=(1, 1, 1), seasonal_order=(1, 1, 1), m=seasonal_period)
 model_fit = model.fit(y=data_train, suppress_warnings=True)
 
 print("\n\nSKFORECAST-Arima 111:")
@@ -279,8 +297,8 @@ print(model_fit.summary())
 
 # Prediction
 # ==============================================================================
-predictions_skforecast_arima = model_fit.predict(steps=len(data_test))
-pred_index = expand_index(index=data_train.index, steps=len(data_test))
+predictions_skforecast_arima = model_fit.predict(steps=forecast_horizon)
+pred_index = expand_index(index=data_train.index, steps=forecast_horizon)
 predictions_skforecast_arima_111_111 = pd.Series(
     predictions_skforecast_arima, index=pred_index
 )
@@ -303,9 +321,10 @@ file_full_path = os.path.join(output_folder_path, f"6_prediction_with_SARIMA.png
 plt.savefig(file_full_path, dpi=300, bbox_inches="tight")
 
 
-# ARIMA 010 model with skforecast Arima
 # ==============================================================================
-model = Arima(order=(0, 1, 0), seasonal_order=(1, 1, 1), m=12)
+# SARIMA 010 model with skforecast Arima
+# ==============================================================================
+model = Arima(order=(0, 1, 0), seasonal_order=(1, 1, 1), m=seasonal_period)
 model_fit = model.fit(y=data_train, suppress_warnings=True)
 
 print("\n\nSKFORECAST-Arima:")
@@ -314,16 +333,17 @@ print(model_fit.summary())
 
 # Prediction
 # ==============================================================================
-predictions_skforecast_arima = model_fit.predict(steps=len(data_test))
-pred_index = expand_index(index=data_train.index, steps=len(data_test))
+predictions_skforecast_arima = model_fit.predict(steps=forecast_horizon)
+pred_index = expand_index(index=data_train.index, steps=forecast_horizon)
 predictions_skforecast_arima_010_111 = pd.Series(
     predictions_skforecast_arima, index=pred_index
 )
 
 
-# ARIMA 110 model with skforecast Arima
 # ==============================================================================
-model = Arima(order=(1, 1, 0), seasonal_order=(1, 1, 1), m=12)
+# SARIMA 110 model with skforecast Arima
+# ==============================================================================
+model = Arima(order=(1, 1, 0), seasonal_order=(1, 1, 1), m=seasonal_period)
 model_fit = model.fit(y=data_train, suppress_warnings=True)
 
 print("\n\nSKFORECAST-Arima 110:")
@@ -332,16 +352,17 @@ print(model_fit.summary())
 
 # Prediction
 # ==============================================================================
-predictions_skforecast_arima = model_fit.predict(steps=len(data_test))
-pred_index = expand_index(index=data_train.index, steps=len(data_test))
+predictions_skforecast_arima = model_fit.predict(steps=forecast_horizon)
+pred_index = expand_index(index=data_train.index, steps=forecast_horizon)
 predictions_skforecast_arima_110_111 = pd.Series(
     predictions_skforecast_arima, index=pred_index
 )
 
 
-# ARIMA (111)(011) model with skforecast Arima
 # ==============================================================================
-model = Arima(order=(1, 1, 1), seasonal_order=(0, 1, 1), m=12)
+# SARIMA (111)(011) model with skforecast Arima
+# ==============================================================================
+model = Arima(order=(1, 1, 1), seasonal_order=(0, 1, 1), m=seasonal_period)
 model_fit = model.fit(y=data_train, suppress_warnings=True)
 
 print("\n\nSKFORECAST-Arima 111_011:")
@@ -350,8 +371,8 @@ print(model_fit.summary())
 
 # Prediction
 # ==============================================================================
-predictions_skforecast_arima = model_fit.predict(steps=len(data_test))
-pred_index = expand_index(index=data_train.index, steps=len(data_test))
+predictions_skforecast_arima = model_fit.predict(steps=forecast_horizon)
+pred_index = expand_index(index=data_train.index, steps=forecast_horizon)
 predictions_skforecast_arima_111_011 = pd.Series(
     predictions_skforecast_arima, index=pred_index
 )
@@ -379,5 +400,41 @@ ax.legend()
 #
 file_full_path = os.path.join(
     output_folder_path, f"6bis_prediction_with_SARIMA_zoom.png"
+)
+plt.savefig(file_full_path, dpi=300, bbox_inches="tight")
+
+
+# ================================================================================
+# EXPONENTIAL SMOOTHING MODEL
+# ================================================================================
+
+# use Pandas series for the time series data:
+model = ExponentialSmoothing(
+    data_train,
+    trend="add",
+    seasonal="add",
+    seasonal_periods=seasonal_period,
+    damped_trend=True,  # TODO: check again
+)
+
+fitted_exp_smooth_model = model.fit(optimized=True)
+
+y_pred_exp_smooth = fitted_exp_smooth_model.forecast(steps=forecast_horizon)
+
+
+# Plot predictions
+# ==============================================================================
+fig, ax = plt.subplots(figsize=(7, 3))
+# data_train.plot(ax=ax, label='train')
+data_test.plot(ax=ax, label="Test data", linestyle="-", color="lightblue")
+y_pred_exp_smooth.plot(ax=ax, label="Exp_smooth_12", linestyle="--", color="red")
+predictions_skforecast_arima_111_011.plot(
+    ax=ax, label="SARIMA (111)(011)12", linestyle="--", color="blue"
+)
+ax.set_title("Multi-step predictions")
+ax.legend()
+#
+file_full_path = os.path.join(
+    output_folder_path, f"7_prediction_with_EXP_SMOOTH_zoom.png"
 )
 plt.savefig(file_full_path, dpi=300, bbox_inches="tight")
